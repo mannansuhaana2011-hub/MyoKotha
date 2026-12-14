@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EMG Smart Menu</title>
+<meta name="theme-color" content="#0a0f18">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  html { height:100%; }
+  body { background-color:#0a0f18; color:white; font-family:Arial, 'Noto Sans Bengali', 'Nirmala UI', sans-serif; text-align:center; margin:0; padding:10px 16px;
+         height:100vh; height:100dvh; box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden; }
+  h1 { color:#00ffdc; font-size:22px; margin:0 0 6px; font-family:Arial, 'Noto Sans Bengali', 'Nirmala UI', sans-serif; }
+  #topbar { display:flex; gap:10px; justify-content:center; align-items:center; flex-wrap:wrap; margin-bottom:4px; }
+  button { font:inherit; padding:7px 12px; border:0; border-radius:8px; background:#26365e; color:#fff; cursor:pointer; }
+  button:hover { background:#34498a; } button:disabled { opacity:.45; cursor:default; }
+  button.primary { background:#1f6feb; }
+  #status { padding:4px 10px; border-radius:99px; background:#33200f; color:#ffb86b; font-size:14px; }
+  #status.on { background:#0f3322; color:#4cd98a; }
+
+  /* scanning state banner */
+  #mode { display:inline-block; margin:4px auto 6px; padding:6px 16px; border-radius:99px; font-size:16px; font-weight:bold; background:#3a2a10; color:#ffcf70; }
+  #mode.scrolling { background:#0d3a2a; color:#4cffb0; }
+  #mode.pending   { background:#40350a; color:#ffe14a; }
+
+  /* ---------- full-screen slide area ---------- */
+  #stage { flex:1; min-height:0; position:relative; display:flex; margin:4px 0; }
+  #menu-container { flex:1; display:flex; min-width:0; }
+
+  .slide { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3vh;
+           background:#0066ff; color:#fff; border:4px solid #fff; border-radius:24px; padding:20px 20px 56px;
+           box-shadow:0 0 30px rgba(0,102,255,.8); position:relative; overflow:hidden; }
+  .slide.frozen  { background:#34456e; box-shadow:none; }                         /* scrolling stopped */
+  .slide.pending { background:#b58a00; border-color:#ffe14a; box-shadow:0 0 30px rgba(255,225,74,.7); } /* flex received, waiting for 2nd */
+  .slide.enter   { animation:slideIn .35s ease-out; }
+  @keyframes slideIn { from { opacity:0; transform:translateX(7%); } to { opacity:1; transform:none; } }
+
+  .slide .icon  { font-size:clamp(80px, 24vh, 240px); line-height:1; }
+  .slide .texts { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:1vh 3vw; max-width:100%; }
+  .slide .en { font-size:clamp(34px, 9vh, 96px); font-weight:bold; text-transform:uppercase; }
+  .slide .bn { font-size:clamp(34px, 9vh, 96px); font-weight:bold; color:#ffeeb8; padding-left:3vw; border-left:4px solid rgba(255,255,255,.55);
+               font-family:'Noto Sans Bengali','Nirmala UI','Vrinda','Shonar Bangla',sans-serif; }
+  @media (max-width:700px) {
+    .slide .texts { flex-direction:column; }
+    .slide .bn { padding-left:0; border-left:0; }
+  }
+
+  .dots { position:absolute; left:0; right:0; bottom:30px; display:flex; justify-content:center; gap:10px; }
+  .dots i { width:12px; height:12px; border-radius:50%; background:rgba(255,255,255,.35); }
+  .dots i.on { background:#fff; transform:scale(1.3); }
+
+  /* time-until-next-slide bar */
+  #progressWrap { position:absolute; left:28px; right:28px; bottom:12px; height:8px; border-radius:4px; background:rgba(255,255,255,.25); overflow:hidden; pointer-events:none; }
+  #progress { height:100%; width:0; background:#fff; }
+  @keyframes fillBar { from { width:0; } to { width:100%; } }
+
+  #selected-screen { display:none; flex:1; min-width:0; flex-direction:column; align-items:center; justify-content:center; gap:3vh; background:#00cc66;
+                     border-radius:24px; padding:20px; }
+  #selected-screen .big-icon { font-size:clamp(90px, 28vh, 260px); line-height:1; }
+  #selected-screen .sel-texts { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:1vh 3vw; }
+  #selected-screen .sel-label { font-size:clamp(36px, 10vh, 100px); font-weight:bold; }
+  #selected-screen .sel-bn { font-size:clamp(36px, 10vh, 100px); font-weight:bold; color:#fff7c2; padding-left:3vw; border-left:4px solid rgba(255,255,255,.6);
+                             font-family:'Noto Sans Bengali','Nirmala UI','Vrinda','Shonar Bangla',sans-serif; }
+  #selected-screen .hint { font-size:18px; color:#d0ffe8; margin-top:6px; }
+  @media (max-width:700px) {
+    #selected-screen .sel-texts { flex-direction:column; }
+    #selected-screen .sel-bn { padding-left:0; border-left:0; }
+  }
+
+  #sensor-data { margin-top:4px; font-size:18px; color:#ffeb3b; }
+  .meter { position:relative; height:18px; width:100%; max-width:400px; margin:6px auto 0; background:#1a2535; border-radius:8px; overflow:hidden; flex:none; }
+  #bar { position:absolute; left:0; top:0; bottom:0; width:0; background:#3d7bff; }
+  #bar.over { background:#4cd98a; }
+  #thr { position:absolute; top:0; bottom:0; width:3px; background:#ff6b6b; }
+
+  .slide .pic { height:clamp(100px, 32vh, 320px); max-width:80%; object-fit:contain; border-radius:18px; }
+  #selected-screen .sel-pic { height:clamp(100px, 34vh, 340px); max-width:80%; object-fit:contain; border-radius:18px; }
+
+  /* ---------- customize editor ---------- */
+  #editor { position:fixed; inset:0; z-index:30; background:#0a0f18; overflow-y:auto; display:none; text-align:left; }
+  body.editing #editor { display:block; }
+  #editor header { position:sticky; top:0; z-index:2; background:#121a2b; padding:12px 16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; box-shadow:0 2px 12px rgba(0,0,0,.5); }
+  #editor header h2 { margin:0; font-size:20px; color:#00ffdc; flex:1; min-width:200px; }
+  #edStatus { font-size:13px; color:#93a0c8; }
+  .ed-body { max-width:900px; margin:0 auto; padding:16px 16px 80px; display:flex; flex-direction:column; gap:14px; }
+  .ed-note { font-size:14px; color:#b4bfe0; line-height:1.55; }
+  .group { background:#121a2b; border-radius:14px; padding:12px; display:flex; flex-direction:column; gap:10px; }
+  .group h3 { margin:0; font-size:15px; color:#9fe8d8; }
+  .sub { margin-left:14px; border-left:3px solid #26365e; padding-left:12px; display:flex; flex-direction:column; gap:10px; }
+  .item { background:#1a2535; border-radius:12px; padding:10px; display:grid; grid-template-columns:76px 1fr; gap:10px 12px; }
+  .item .thumb { width:76px; height:76px; border-radius:12px; background:#0a0f20; display:flex; align-items:center; justify-content:center; font-size:42px; overflow:hidden; }
+  .item .thumb img { width:100%; height:100%; object-fit:cover; }
+  .item .fields { display:flex; flex-direction:column; gap:8px; min-width:0; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .row input[type=text] { flex:1; min-width:120px; width:auto; font:inherit; padding:7px; }
+  .row input.emoji { flex:0 0 72px; min-width:0; text-align:center; font-size:20px; }
+  button.small { padding:6px 10px; font-size:13px; }
+  button.rec { background:#8a1f2b; }
+  button.rec.on { background:#e5384a; animation:pulse 1s infinite; }
+  button.danger { background:#6b1f2a; }
+  @keyframes pulse { 50% { opacity:.55; } }
+  .vstat { font-size:12px; color:#93a0c8; }
+
+  /* settings drawer on the right, collapsible */
+  #panel { position:fixed; top:0; right:0; bottom:0; width:340px; max-width:92vw; overflow-y:auto; text-align:left;
+           background:#121a2b; padding:56px 16px 16px; box-shadow:-6px 0 24px rgba(0,0,0,.45);
+           transform:translateX(0); transition:transform .25s ease; z-index:5; }
+  body.panel-closed #panel { transform:translateX(105%); }
+  #panelToggle { position:fixed; top:10px; right:10px; z-index:6; background:#26365e; }
+  body { transition:padding-right .25s ease; }
+  @media (min-width: 900px) { body:not(.panel-closed) { padding-right:360px; } }
+  .box { display:flex; flex-direction:column; gap:10px; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:14px; color:#c4cdea; }
+  label b { color:#fff; }
+  input[type=range] { width:100%; }
+  input[type=text] { width:100%; padding:6px; border-radius:6px; border:1px solid #33407a; background:#0a0f20; color:#fff; }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; }
+  #log { height:120px; overflow:auto; font:12px ui-monospace, Consolas, monospace; background:#0a0f20; padding:8px; border-radius:8px; color:#9fb0e0; white-space:pre-wrap; }
+  .hint2 { font-size:12px; color:#93a0c8; }
+</style>
+</head>
+<body>
+  <h1 id="menu-title">MAIN MENU</h1>
+
+  <div id="topbar">
+    <span id="status">Not connected (simulation: SPACE)</span>
+    <button id="btnConnect" class="primary">Connect W2</button>
+    <button id="btnDisconnect" disabled>Disconnect</button>
+    <button id="btnInstall" hidden>⬇ Install app &middot; অ্যাপ ইনস্টল</button>
+  </div>
+  <div id="mode">STOPPED &ndash; flex twice to start</div>
+
+  <div id="stage">
+    <div id="menu-container"></div>
+    <div id="selected-screen">
+      <span class="big-icon" id="sel-icon"></span>
+      <div class="sel-texts">
+        <span class="sel-label" id="sel-label"></span>
+        <span class="sel-bn" id="sel-bn"></span>
+      </div>
+      <span class="hint">Flex to go back &middot; ফিরে যেতে পেশি সংকুচিত করুন</span>
+    </div>
+    <div id="progressWrap"><div id="progress"></div></div>
+  </div>
+
+  <div id="sensor-data">EMG Value: <span id="lvl">0</span></div>
+  <div class="meter"><div id="bar"></div><div id="thr"></div></div>
+
+  <button id="panelToggle" aria-expanded="true">⚙ Settings ▸</button>
+  <aside id="panel">
+    <div class="box">
+      <button id="btnCustomize" class="primary">✏ Customize options (words, pictures, voices)</button>
+      <div class="btns">
+        <button id="calRelax">1. Relaxed (3 s)</button>
+        <button id="calFlex">2. Flex (3 s)</button>
+        <button id="resetSettings">Reset to defaults</button>
+        <span id="batt" class="hint2"></span>
+      </div>
+      <label><span>Flex threshold: <b id="thrOut">15</b></span>
+        <input id="thrSlider" type="range" min="1" max="200" value="15"></label>
+      <label><span>Time per slide: <b id="scanOut">3000</b> ms</span>
+        <input id="scanSlider" type="range" min="400" max="10000" step="100" value="3000"></label>
+      <label><span>Times each slide is spoken while scrolling (0 = silent): <b id="preOut">2</b></span>
+        <input id="preSlider" type="range" min="0" max="3" step="1" value="2"></label>
+      <label><span>Times each chosen word is spoken: <b id="repOut">3</b></span>
+        <input id="repSlider" type="range" min="1" max="5" step="1" value="3"></label>
+      <label><span>Double-flex window: <b id="dblOut">1000</b> ms</span>
+        <input id="dblSlider" type="range" min="300" max="2000" step="50" value="1000"></label>
+      <label><span>Flex must last: <b id="holdOut">40</b> ms</span>
+        <input id="holdSlider" type="range" min="0" max="500" step="10" value="40"></label>
+      <label><span>Gap between flexes (lock-out): <b id="lockOut">200</b> ms</span>
+        <input id="lockSlider" type="range" min="100" max="1500" step="50" value="200"></label>
+      <label><span>Service UUID (only if connecting fails)</span>
+        <input id="svcInput" type="text" placeholder="auto: tries FFF0 / FFE0 and looks for FFF3+FFF4"></label>
+      <label style="flex-direction:row;gap:8px;align-items:center"><input id="showAll" type="checkbox"> show all devices in picker</label>
+      <div id="log"></div>
+      <div class="hint2">Test without the device: tap SPACE once = flex, twice quickly = double flex. P = pause detection.</div>
+    </div>
+  </aside>
+
+  <div id="editor" role="dialog" aria-label="Customize options">
+    <header>
+      <h2 id="edTitle">✏ Customize options</h2>
+      <span id="edStatus"></span>
+      <button id="edLang" title="Switch to Bangla">বাংলা</button>
+      <button id="edReset" class="danger">Reset menu to defaults</button>
+      <button id="edDone" class="primary">✔ Done</button>
+    </header>
+    <div class="ed-body" id="edBody"></div>
+  </div>
+
+<script>
+"use strict";
+// =====================================================================
+//  MENU SYSTEM (copied from the ESP32 sketch) - now shown as a full-screen slideshow
+// =====================================================================
+const BACK_MIN_MS = 1200;
+
+// ---- menu data: every option has its own words, optional picture and optional recorded voice.
+//      It can be edited in the Customize screen and is saved in this browser (IndexedDB). ----
+const DEFAULT_MENU = {
+  categories: [
+    { label: "medical",   bn: "চিকিৎসা", icon: "🏥", children: [ { label: "pain", bn: "ব্যথা", icon: "🤕" }, { label: "medicine", bn: "ওষুধ", icon: "💊" } ] },
+    { label: "comfort",   bn: "আরাম",    icon: "🛋️", children: [ { label: "cold", bn: "ঠান্ডা", icon: "🧊" }, { label: "hot", bn: "গরম", icon: "🔥" } ] },
+    { label: "food",      bn: "খাবার",   icon: "🍽️", children: [ { label: "tea", bn: "চা", icon: "🍵" }, { label: "food", bn: "খাবার", icon: "🥘" } ] },
+    { label: "emergency", bn: "জরুরি",   icon: "🚨", children: [ { label: "caregiver", bn: "সেবাকর্মী", icon: "\u{1F468}‍⚕️" }, { label: "bathroom", bn: "বাথরুম", icon: "🚻" }, { label: "Whale", bn: "তিমি", icon: "🐋" } ] }
+  ],
+  back: { label: "back", bn: "পিছনে", icon: "↩️" }      // appears at the end of every sub-menu
+};
+function normItem(x, withKids) {
+  x = x || {};
+  const it = { label: String(x.label || ''), bn: String(x.bn || ''), icon: String(x.icon || ''),
+               img: (x.img instanceof Blob) ? x.img : null, audio: (x.audio instanceof Blob) ? x.audio : null };
+  if (withKids) it.children = Array.isArray(x.children) ? x.children.map(c => normItem(c, false)) : [];
+  return it;
+}
+function normMenu(m) {
+  if (!m || !Array.isArray(m.categories) || !m.categories.length) return null;
+  return { categories: m.categories.map(c => normItem(c, true)), back: normItem(m.back || DEFAULT_MENU.back, false) };
+}
+function defaultMenu() { return normMenu(DEFAULT_MENU); }
+let menu = defaultMenu();
+let editing = false;        // the Customize screen is open: scrolling and flex are ignored
+
+let depth = 0, currentItem = 0, currentCategory = 0;
+let selectedMode = false, selectedModeTime = 0;
+
+// ---- scanning state: starts STOPPED. double flex toggles it. ----
+let scrolling = false;      // are the slides auto-advancing?
+let pending = false;        // got a first flex, waiting to see if a second follows
+let pendTimer = null, scrollTimer = null;
+
+const scan = { ms: 3000 }, dbl = { ms: 1000 }, hold = { ms: 40 }, lock = { ms: 200 }, rep = { n: 3 }, pre = { n: 2 };
+const thr = { v: 15 };
+
+const modeEl = document.getElementById('mode');
+const progEl = document.getElementById('progress'), progWrap = document.getElementById('progressWrap');
+function renderMode() {
+  // start/stop instructions only exist on the main menu, so hide the banner everywhere else
+  modeEl.style.display = (depth === 0 && !selectedMode) ? '' : 'none';
+  if (pending)           { modeEl.className = 'pending';   modeEl.textContent = 'Flex received… flex again to ' + (scrolling ? 'STOP' : 'START'); }
+  else if (scrolling)    { modeEl.className = 'scrolling'; modeEl.textContent = 'SCROLLING – flex once to select, twice to stop'; }
+  else                   { modeEl.className = '';          modeEl.textContent = 'STOPPED – flex twice to start'; }
+  modeEl.id = 'mode';
+  progWrap.style.display = (scrolling && !selectedMode) ? '' : 'none';
+}
+function restartProgress() {        // the thin bar at the bottom fills over one slide time
+  progEl.style.animation = 'none';
+  void progEl.offsetWidth;
+  progEl.style.animation = 'fillBar ' + scan.ms + 'ms linear forwards';
+}
+
+let lastKey = '';
+const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+function itemsFor(d, cat) { return d === 0 ? menu.categories : menu.categories[cat].children.concat([menu.back]); }
+
+// object URL for an item's picture ('img') or voice ('audio'); cached, and recreated when the blob changes
+function blobUrl(item, key) {
+  const b = item[key], ck = '_u_' + key, sk = '_s_' + key;
+  if (!b) { if (item[ck]) { URL.revokeObjectURL(item[ck]); item[ck] = null; item[sk] = null; } return null; }
+  if (item[sk] !== b) { if (item[ck]) URL.revokeObjectURL(item[ck]); item[ck] = URL.createObjectURL(b); item[sk] = b; }
+  return item[ck];
+}
+
+function renderMenu() {
+  const container = document.getElementById('menu-container');
+  const items = itemsFor(depth, currentCategory);
+  if (currentItem >= items.length) currentItem = 0;
+  const item = items[currentItem];
+  const cat = menu.categories[currentCategory] || menu.categories[0];
+  document.getElementById('menu-title').textContent = (depth === 0)
+    ? "MAIN MENU · প্রধান মেনু"
+    : cat.label.toUpperCase() + (cat.bn ? " · " + cat.bn : "");
+
+  const key = depth + '-' + currentCategory + '-' + currentItem;
+  let cls = 'slide';
+  if (depth === 0) cls += pending ? ' pending' : (!scrolling ? ' frozen' : '');
+  if (key !== lastKey) cls += ' enter';            // only animate when the slide actually changes
+  lastKey = key;
+
+  const url = blobUrl(item, 'img');
+  const pic = url ? "<img class='pic' alt='' src='" + url + "'>" : "<span class='icon'>" + esc(item.icon) + "</span>";
+  const dots = items.map((_, i) => '<i class="' + (i === currentItem ? 'on' : '') + '"></i>').join('');
+  container.innerHTML =
+    "<div class='" + cls + "'>" + pic +
+      "<div class='texts'><span class='en'>" + esc(item.label) + "</span>" + (item.bn ? "<span class='bn'>" + esc(item.bn) + "</span>" : "") + "</div>" +
+      "<div class='dots'>" + dots + "</div>" +
+    "</div>";
+  renderMode();
+}
+
+// Each slide: speak its word (pre.n times) so people who can't read can hear it, then wait scan.ms, then go on.
+let scrollRun = 0;
+function startScroll() {            // (re)starts so each new menu gets a full step on its first item
+  clearTimeout(scrollTimer); scrollTimer = null; scrollRun++;
+  if (!scrolling) return;
+  runSlide(scrollRun);
+}
+async function runSlide(run) {
+  progEl.style.animation = 'none';                       // bar stays empty while the word is being spoken
+  if (pre.n > 0 && !editing && !selectedMode) {
+    const items = itemsFor(depth, currentCategory);
+    await speakItem(items[currentItem] || items[0], pre.n);
+  }
+  if (run !== scrollRun) return;
+  restartProgress();
+  const tick = () => {
+    if (run !== scrollRun) return;
+    if (editing || selectedMode || pending || !scrolling) { scrollTimer = setTimeout(tick, 250); return; }   // wait, don't lose our place
+    currentItem = (currentItem + 1) % itemsFor(depth, currentCategory).length;
+    renderMenu();
+    runSlide(run);
+  };
+  scrollTimer = setTimeout(tick, scan.ms);
+}
+function stopScroll() { scrolling = false; clearTimeout(scrollTimer); scrollTimer = null; scrollRun++; stopSpeaking(); }
+
+// =====================================================================
+//  SPEECH: the option's own recorded voice if it has one, otherwise the default
+//  voice says the English word and then the Bangla word. Repeated N times.
+// =====================================================================
+let speakToken = 0, curAudio = null, voices = [], warnedBn = false;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function loadVoices() {
+  try { voices = speechSynthesis.getVoices() || []; } catch (e) { voices = []; }
+  if (voices.length && !warnedBn) {
+    warnedBn = true;
+    if (!voices.some(v => /^bn/i.test(v.lang))) log('NOTE: no Bangla voice found on this device, so the default voice may skip or mispronounce Bangla. Install a Bangla voice in your system settings, or record your own voice for each option.');
+  }
+}
+try { loadVoices(); speechSynthesis.addEventListener('voiceschanged', loadVoices); } catch (e) {}
+function pickVoice(lang) {
+  const l = lang.toLowerCase(), p = l.slice(0, 2);
+  return voices.find(v => v.lang.toLowerCase().replace('_', '-') === l) || voices.find(v => v.lang.toLowerCase().startsWith(p)) || null;
+}
+function stopSpeaking() {
+  speakToken++;
+  try { speechSynthesis.cancel(); } catch (e) {}
+  if (curAudio) { try { curAudio.pause(); } catch (e) {} curAudio = null; }
+}
+function say(text, lang, token, wantVoice) {
+  return new Promise(res => {
+    if (!text || token !== speakToken || typeof speechSynthesis === 'undefined') return res();
+    let done = false, to = null;
+    const fin = () => { if (done) return; done = true; clearTimeout(to); res(); };
+    try {
+      const u = new SpeechSynthesisUtterance(text); u.lang = lang;
+      if (wantVoice) { const v = pickVoice(lang); if (v) u.voice = v; }      // English: leave the browser's default voice
+      u.onend = fin; u.onerror = fin;
+      to = setTimeout(fin, 8000);                                           // some voices never fire "end"
+      speechSynthesis.speak(u);
+    } catch (e) { fin(); }
+  });
+}
+function playUrl(url, token) {
+  return new Promise(res => {
+    if (token !== speakToken) return res();
+    let done = false, to = null;
+    const a = new Audio(url); curAudio = a;
+    const fin = () => { if (done) return; done = true; clearTimeout(to); if (curAudio === a) curAudio = null; res(); };
+    a.onended = fin; a.onerror = fin;
+    to = setTimeout(fin, 60000);
+    const pr = a.play(); if (pr && pr.catch) pr.catch(fin);
+  });
+}
+async function speakItem(item, times) {
+  stopSpeaking();
+  const token = speakToken, n = Math.max(1, times | 0);
+  for (let i = 0; i < n; i++) {
+    if (token !== speakToken) return;
+    const url = blobUrl(item, 'audio');
+    if (url) await playUrl(url, token);
+    else { await say(item.label, 'en-US', token, false); await say(item.bn, 'bn-BD', token, true); }
+    if (i < n - 1) await sleep(450);
+  }
+}
+
+function showSelected(item) {
+  selectedMode = true; selectedModeTime = Date.now();
+  document.getElementById('menu-container').style.display = 'none';
+  document.getElementById('selected-screen').style.display = 'flex';
+  document.getElementById('menu-title').textContent = 'SELECTED · নির্বাচিত';
+  const url = blobUrl(item, 'img');
+  document.getElementById('sel-icon').innerHTML = url ? "<img class='sel-pic' alt='' src='" + url + "'>" : esc(item.icon);
+  document.getElementById('sel-label').textContent = item.label.toUpperCase();
+  const bnEl = document.getElementById('sel-bn');
+  bnEl.textContent = item.bn; bnEl.style.display = item.bn ? '' : 'none';
+  speakItem(item, rep.n);
+  log('SELECT ' + item.label);
+  renderMode();
+}
+function goBackToSubmenu() {
+  stopSpeaking();
+  selectedMode = false; depth = 1; currentItem = 0;
+  document.getElementById('selected-screen').style.display = 'none';
+  document.getElementById('menu-container').style.display = 'flex';
+  renderMenu(); startScroll();
+}
+function selectCurrentItem() {      // same logic as the ESP32 sketch
+  const choice = itemsFor(depth, currentCategory)[currentItem];
+  if (depth === 0) {
+    depth = 1; currentCategory = currentItem; currentItem = 0;
+    renderMenu(); startScroll();
+  } else if (choice === menu.back) {
+    depth = 0; currentItem = currentCategory;
+    renderMenu(); startScroll();
+  } else {
+    showSelected(choice);
+  }
+}
+
+// =====================================================================
+//  FLEX GESTURES
+//   STOPPED : double flex -> start scrolling
+//   SCROLLING: single flex -> select current item
+//              double flex -> stop scrolling
+//   On the first flex the slide freezes; if no 2nd flex arrives
+//   within the double-flex window, it counts as a single flex.
+// =====================================================================
+function onFlex() {
+  if (editing) return;                                  // Customize screen is open
+  if (selectedMode) {                                   // result screen: one flex = back
+    if (Date.now() - selectedModeTime < BACK_MIN_MS) return;
+    goBackToSubmenu(); return;
+  }
+  if (depth > 0) { selectCurrentItem(); return; }       // sub-menus: always scrolling, one flex selects at once (no double flex)
+  if (pending) {                                        // 2nd flex -> DOUBLE
+    clearTimeout(pendTimer); pending = false;
+    if (scrolling) { stopScroll(); log('double flex: STOP'); }
+    else           { scrolling = true; startScroll(); log('double flex: START'); }
+    renderMenu(); return;
+  }
+  pending = true; renderMenu();                         // 1st flex: freeze and wait
+  pendTimer = setTimeout(() => {
+    pending = false;
+    if (scrolling) { log('single flex: select'); selectCurrentItem(); }
+    else           { log('single flex ignored (flex twice to start)'); }
+    renderMenu();
+  }, dbl.ms);
+}
+
+// =====================================================================
+//  FLEX DETECTION from the muscle level
+// =====================================================================
+let level = 0, levelMax = 50, aboveSince = null, armed = true, lockUntil = 0, paused = false;
+const recent = [];
+let calBuf = null;
+const barEl = document.getElementById('bar'), thrEl = document.getElementById('thr');
+
+function drawMeter() {
+  const scale = Math.max(levelMax, thr.v * 1.5);
+  barEl.style.width = Math.min(100, level / scale * 100) + '%';
+  thrEl.style.left = Math.min(100, thr.v / scale * 100) + '%';
+  barEl.classList.toggle('over', level > thr.v);
+  document.getElementById('lvl').textContent = Math.round(level);
+}
+function pushLevel(raw) {
+  recent.push(raw); if (recent.length > 3) recent.shift();
+  level = recent.reduce((a, b) => a + b, 0) / recent.length;
+  if (level > levelMax) levelMax = level;
+  if (calBuf) calBuf.push(level);
+  drawMeter();
+  if (paused) return;
+  const now = performance.now();
+
+  // After a flex, track the envelope's peak and the dip after it. The module's RMS output is smoothed, so
+  // between two quick flexes it often dips only part-way and never gets back below the threshold.
+  // A real second flex = a clear dip followed by a clear rise, even if the level stays above the threshold.
+  if (!armed) {
+    if (level > peak) { peak = level; valley = level; }
+    else if (level < valley) valley = level;
+    const dipped = (peak - valley) >= 0.3 * peak;                       // fell at least 30 % from the peak
+    const rose   = (level - valley) >= 0.4 * (peak - valley);           // came back up at least 40 % of that dip
+    if (level < thr.v * 0.8 || (dipped && rose && level > thr.v)) armed = true, aboveSince = null;
+  }
+  if (now < lockUntil) return;
+  if (level < thr.v * 0.8) { aboveSince = null; return; }
+  if (level > thr.v && armed) {
+    if (aboveSince === null) aboveSince = now;
+    if (now - aboveSince >= hold.ms) {
+      armed = false; aboveSince = null; lockUntil = now + lock.ms;
+      peak = level; valley = level;
+      log('FLEX  level=' + level.toFixed(1) + '  gap=' + (lastFlexAt ? Math.round(now - lastFlexAt) + ' ms' : '-'));
+      lastFlexAt = now;
+      flash();
+      onFlex();
+    }
+  }
+}
+let peak = 0, valley = 0, lastFlexAt = 0;
+function flash() { barEl.style.outline = '3px solid #ffe14a'; setTimeout(() => barEl.style.outline = '', 150); }
+
+// =====================================================================
+//  SETTINGS UI
+// =====================================================================
+function bindSlider(id, outId, obj, key, after) {
+  const s = document.getElementById(id), o = document.getElementById(outId);
+  s.addEventListener('input', () => { obj[key] = +s.value; o.textContent = s.value; if (after) after(); });
+}
+bindSlider('scanSlider', 'scanOut', scan, 'ms', startScroll);
+bindSlider('dblSlider', 'dblOut', dbl, 'ms');
+bindSlider('holdSlider', 'holdOut', hold, 'ms');
+bindSlider('lockSlider', 'lockOut', lock, 'ms');
+bindSlider('repSlider', 'repOut', rep, 'n');
+bindSlider('preSlider', 'preOut', pre, 'n');
+const thrSlider = document.getElementById('thrSlider');
+thrSlider.addEventListener('input', () => setThreshold(+thrSlider.value));
+function setThreshold(v) {
+  thr.v = Math.max(1, Math.round(v * 10) / 10);
+  if (thr.v > +thrSlider.max) thrSlider.max = Math.ceil(thr.v * 2);
+  thrSlider.value = thr.v;
+  document.getElementById('thrOut').textContent = thr.v;
+  drawMeter();
+  saveSettings();
+}
+
+// ---- remember settings in this browser (a web page can't rewrite its own file) ----
+const STORE_KEY = 'emgMenuSettings.v2';
+function saveSettings() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify({ thr: thr.v, scan: scan.ms, dbl: dbl.ms, hold: hold.ms, lock: lock.ms, rep: rep.n, pre: pre.n })); } catch (e) {}
+}
+function loadSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+    if (!s) return false;
+    const put = (id, outId, obj, key, v) => { if (typeof v !== 'number') return; obj[key] = v; document.getElementById(id).value = v; document.getElementById(outId).textContent = v; };
+    put('scanSlider', 'scanOut', scan, 'ms', s.scan);
+    put('dblSlider', 'dblOut', dbl, 'ms', s.dbl);
+    put('holdSlider', 'holdOut', hold, 'ms', s.hold);
+    put('lockSlider', 'lockOut', lock, 'ms', s.lock);
+    put('repSlider', 'repOut', rep, 'n', s.rep);
+    put('preSlider', 'preOut', pre, 'n', s.pre);
+    if (typeof s.thr === 'number') { thrSlider.max = Math.max(200, Math.ceil(s.thr * 2)); setThreshold(s.thr); }
+    return true;
+  } catch (e) { return false; }
+}
+document.getElementById('panel').addEventListener('input', saveSettings);
+
+// ---- calibration ----
+function calibrate(label, cb) {
+  calBuf = []; setStatusText('Calibrating: ' + label + ' ...');
+  setTimeout(() => { const d = calBuf; calBuf = null; setStatusText(statusBase()); cb(d); }, 3000);
+}
+const pct = (arr, p) => { const s = [...arr].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : 0; };
+let relaxedLvl = null, flexLvl = null;
+document.getElementById('calRelax').onclick = () => calibrate('keep muscle RELAXED', d => { relaxedLvl = pct(d, 0.95); log('relaxed(95%) = ' + relaxedLvl.toFixed(1)); updateCalThreshold(); });
+document.getElementById('calFlex').onclick  = () => calibrate('FLEX and hold',       d => { flexLvl = pct(d, 0.6);    log('flex(60%) = ' + flexLvl.toFixed(1));       updateCalThreshold(); });
+function updateCalThreshold() {
+  if (relaxedLvl === null || flexLvl === null) return;
+  if (flexLvl > relaxedLvl) { setThreshold(relaxedLvl + 0.45 * (flexLvl - relaxedLvl)); log('threshold set to ' + thr.v); }
+  else log('flex level is not above relaxed level - check electrodes and repeat');
+}
+
+// ---- keyboard simulation (no device) ----
+let simFlex = false;
+document.addEventListener('keydown', e => {
+  const t = e.target;      // never steal Space / P while the user is typing or customizing
+  if (editing || (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && /^(text|search|url|tel|email|number|password)$/.test(t.type))))) return;
+  if (e.code === 'Space') { simFlex = true; e.preventDefault(); }
+  if (e.code === 'KeyP') { paused = !paused; log(paused ? 'detection paused' : 'detection resumed'); }
+});
+document.addEventListener('keyup', e => { if (e.code === 'Space') simFlex = false; });
+setInterval(() => { if (!connected) pushLevel((simFlex ? 40 : 2) + Math.random() * 2); }, 50);
+
+// =====================================================================
+//  W2 BLUETOOTH (Web Bluetooth)
+// =====================================================================
+const SVC_CANDIDATES = [0xFFF0, 0xFFE0, 0xFFE5, 0xFFF5, 0xFF00, 0xAE00, 0x1800, 0x180F];
+let device = null, writeChar = null, connected = false, rxBuf = [];
+const statusEl = document.getElementById('status');
+const statusBase = () => connected ? 'Connected: ' + (device && device.name) : 'Not connected (simulation: SPACE)';
+function setStatusText(t) { statusEl.textContent = t; statusEl.classList.toggle('on', connected); }
+function log(m) { const l = document.getElementById('log'); l.textContent += m + '\n'; l.scrollTop = l.scrollHeight; }
+const hex = a => Array.from(a, b => b.toString(16).padStart(2, '0')).join(' ');
+
+// command frame: AA len 80 11 mode 00*8 xor BB  (xor of bytes 1..end incl. BB, as in the vendor SDK)
+function buildCmd(mode) {
+  const data = [mode, 0, 0, 0, 0, 0, 0, 0, 0];
+  const cmd = [0xAA, data.length + 3, 0x80, 0x11, ...data, 0x00, 0xBB];
+  let x = 0; for (let i = 1; i < cmd.length; i++) x ^= cmd[i];
+  cmd[cmd.length - 2] = x;
+  return new Uint8Array(cmd);
+}
+async function sendCmd(bytes) {
+  if (!writeChar) return;
+  if (writeChar.properties.writeWithoutResponse) await writeChar.writeValueWithoutResponse(bytes);
+  else await writeChar.writeValue(bytes);
+}
+function feed(bytes) {                      // BLE notifications may split frames, so parse a byte stream
+  for (const b of bytes) rxBuf.push(b);
+  while (true) {
+    const s = rxBuf.indexOf(0xA5);
+    if (s < 0) { rxBuf.length = 0; return; }
+    if (s > 0) rxBuf.splice(0, s);
+    if (rxBuf.length < 4) return;
+    if (rxBuf[3] !== (rxBuf[1] ^ rxBuf[2])) { rxBuf.shift(); continue; }
+    const len = rxBuf[1] + 3;
+    if (rxBuf.length < len) return;
+    if (rxBuf[len - 1] !== 0x5A) { rxBuf.shift(); continue; }
+    handleFrame(rxBuf.splice(0, len));
+  }
+}
+let firstFrameLogged = false;
+function handleFrame(f) {
+  if (!firstFrameLogged) { firstFrameLogged = true; log('first frame: ' + hex(f)); }
+  if (f[2] === 0x0B) document.getElementById('batt').textContent = 'Battery ' + f[4] + '%';
+  else if (f[2] === 0x11 && f[4] === 0x01 && f.length > 18) pushLevel(((f[17] << 8) | f[18]) & 0x7FFF);  // RMS channel 4
+}
+async function findChars(server) {
+  const services = await server.getPrimaryServices();
+  log('services: ' + services.map(s => s.uuid.slice(4, 8).toUpperCase()).join(', '));
+  for (const s of services) {
+    try {
+      const chars = await s.getCharacteristics();
+      const n = chars.find(c => c.uuid.toLowerCase().startsWith('0000fff4'));
+      const w = chars.find(c => c.uuid.toLowerCase().startsWith('0000fff3'));
+      if (n && w) return { n, w };
+    } catch (e) {}
+  }
+  throw new Error('FFF3/FFF4 characteristics not found - see the services list in the log');
+}
+async function connect() {
+  if (!navigator.bluetooth) { alert('Web Bluetooth is not available. Use Chrome or Edge (open via http://localhost if file:// is blocked).'); return; }
+  try {
+    const custom = document.getElementById('svcInput').value.trim();
+    const services = SVC_CANDIDATES.slice();
+    if (custom) services.push(custom.length <= 8 ? parseInt(custom, 16) : custom.toLowerCase());
+    const opts = document.getElementById('showAll').checked
+      ? { acceptAllDevices: true, optionalServices: services }
+      : { filters: [{ namePrefix: 'RunE' }, { namePrefix: 'runE' }, { namePrefix: 'Rune' }, { namePrefix: 'RUNE' }], optionalServices: services };
+    device = await navigator.bluetooth.requestDevice(opts);
+    log('device: ' + device.name);
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+    const server = await device.gatt.connect();
+    const { n, w } = await findChars(server);
+    writeChar = w;
+    n.addEventListener('characteristicvaluechanged', ev => feed(new Uint8Array(ev.target.value.buffer)));
+    await n.startNotifications();
+    rxBuf = []; firstFrameLogged = false;
+    await sendCmd(buildCmd(0x01));          // start EMG RMS streaming
+    connected = true; recent.length = 0; paused = false;
+    setStatusText(statusBase());
+    document.getElementById('btnConnect').disabled = true;
+    document.getElementById('btnDisconnect').disabled = false;
+    log('streaming RMS ...');
+  } catch (e) { log('ERROR: ' + e.message); setStatusText('Connect failed'); }
+}
+async function disconnect() {
+  try { await sendCmd(buildCmd(0x00)); } catch (e) {}
+  if (device && device.gatt.connected) device.gatt.disconnect();
+}
+function onDisconnected() {
+  connected = false; writeChar = null; paused = true;
+  stopScroll(); clearTimeout(pendTimer); pending = false; renderMenu();     // safety: never keep scrolling/selecting without a signal
+  setStatusText('DISCONNECTED - menu stopped (press P after reconnecting)');
+  document.getElementById('btnConnect').disabled = false;
+  document.getElementById('btnDisconnect').disabled = true;
+  log('disconnected');
+}
+document.getElementById('btnConnect').onclick = connect;
+document.getElementById('btnDisconnect').onclick = disconnect;
+
+document.getElementById('resetSettings').onclick = () => { try { localStorage.removeItem(STORE_KEY); } catch (e) {} location.reload(); };
+
+// ---- settings drawer ----
+const panelBtn = document.getElementById('panelToggle');
+function setPanel(open) {
+  document.body.classList.toggle('panel-closed', !open);
+  panelBtn.textContent = open ? '⚙ Settings ▸' : '⚙ Settings ◂';
+  panelBtn.setAttribute('aria-expanded', open);
+}
+panelBtn.onclick = () => setPanel(document.body.classList.contains('panel-closed'));
+if (window.innerWidth < 900) setPanel(false);       // start closed on narrow screens
+
+// =====================================================================
+//  CUSTOMIZE: words, pictures and recorded voices for every option
+//  (the screen can be switched between English and Bangla)
+// =====================================================================
+const I18N = {
+  en: {
+    title: '✏ Customize options', reset: 'Reset menu to defaults', done: '✔ Done', langBtn: 'বাংলা', langTip: 'Switch to Bangla',
+    saving: 'Saving…', saved: 'All changes saved ✓', saveFail: 'Could not save in this browser',
+    note: (pre, rep) => 'Every option can have its own words, a picture instead of the emoji, and your own recorded voice (any language). ' +
+      'With no recorded voice, the default voice says the English word and then the Bangla word. ' +
+      'While the slides scroll, each one is spoken ' + pre + ' times so people who cannot read can hear it; once chosen, the word is spoken ' + rep + ' times (change both in Settings). Everything is saved automatically in this browser.',
+    mainOpt: n => 'Main menu option ' + n, inside: n => 'Options inside "' + n + '":',
+    addSub: '+ Add an option inside this one', addMain: '+ Add a main menu option',
+    backGroup: '"Back" option (shown at the end of every sub-menu)',
+    phEn: 'English word', phBn: 'Bangla word', emojiTip: 'Emoji (shown when there is no picture)',
+    choosePic: '🖼 Choose picture', removePic: 'Remove picture', rec: '● Record voice', stopRec: '■ Stop recording',
+    upload: 'Upload audio', test: '▶ Test', removeVoice: '✕ Remove voice',
+    ownVoice: 'Your own voice is used', defVoice: 'Default voice: English, then Bangla',
+    up: '↑ Up', down: '↓ Down', del: '🗑 Delete', delAsk: n => 'Delete "' + n + '"?', thisOpt: 'this option',
+    bigAudio: 'That audio file is too big (max 8 MB).', picErr: 'Could not use that picture. Please try another one.',
+    noRec: 'Recording is not supported in this browser. Use "Upload audio" instead.',
+    micErr: m => 'Could not use the microphone: ' + m + '\nYou can use "Upload audio" instead.',
+    resetAsk: 'Put all words, pictures and voices back to the original menu? Your custom ones will be lost.'
+  },
+  bn: {
+    title: '✏ অপশন কাস্টমাইজ করুন', reset: 'মেনু আগের অবস্থায় ফেরান', done: '✔ সম্পন্ন', langBtn: 'English', langTip: 'ইংরেজিতে বদলান',
+    saving: 'সংরক্ষণ হচ্ছে…', saved: 'সব পরিবর্তন সংরক্ষিত ✓', saveFail: 'এই ব্রাউজারে সংরক্ষণ করা যায়নি',
+    note: (pre, rep) => 'প্রতিটি অপশনের নিজের শব্দ থাকতে পারে, ইমোজির বদলে নিজের ছবি থাকতে পারে, এবং নিজের রেকর্ড করা কণ্ঠ (যেকোনো ভাষায়) থাকতে পারে। ' +
+      'রেকর্ড করা কণ্ঠ না থাকলে ডিফল্ট কণ্ঠ আগে ইংরেজি শব্দ, তারপর বাংলা শব্দ বলবে। ' +
+      'স্লাইড ঘোরার সময় প্রতিটি স্লাইড ' + pre + ' বার বলা হয়, যাতে যারা পড়তে পারেন না তারাও শুনতে পান; নির্বাচনের পর শব্দটি ' + rep + ' বার বলা হয় (দুটোই সেটিংসে বদলানো যায়)। সবকিছু এই ব্রাউজারে স্বয়ংক্রিয়ভাবে সংরক্ষিত হয়।',
+    mainOpt: n => 'প্রধান মেনু অপশন ' + n, inside: n => '"' + n + '"-এর ভেতরের অপশন:',
+    addSub: '+ এর ভেতরে নতুন অপশন যোগ করুন', addMain: '+ প্রধান মেনুতে নতুন অপশন যোগ করুন',
+    backGroup: '"পিছনে" অপশন (প্রতিটি সাব-মেনুর শেষে দেখায়)',
+    phEn: 'ইংরেজি শব্দ', phBn: 'বাংলা শব্দ', emojiTip: 'ইমোজি (ছবি না থাকলে দেখায়)',
+    choosePic: '🖼 ছবি বাছাই করুন', removePic: 'ছবি সরান', rec: '● কণ্ঠ রেকর্ড করুন', stopRec: '■ রেকর্ডিং থামান',
+    upload: 'অডিও আপলোড', test: '▶ শুনে দেখুন', removeVoice: '✕ কণ্ঠ সরান',
+    ownVoice: 'আপনার নিজের কণ্ঠ ব্যবহার হচ্ছে', defVoice: 'ডিফল্ট কণ্ঠ: আগে ইংরেজি, তারপর বাংলা',
+    up: '↑ উপরে', down: '↓ নিচে', del: '🗑 মুছুন', delAsk: n => '"' + n + '" মুছে ফেলবেন?', thisOpt: 'এই অপশন',
+    bigAudio: 'অডিও ফাইলটি অনেক বড় (সর্বোচ্চ ৮ MB)।', picErr: 'এই ছবিটি ব্যবহার করা যায়নি। অন্য একটি ছবি চেষ্টা করুন।',
+    noRec: 'এই ব্রাউজারে রেকর্ডিং সমর্থিত নয়। এর বদলে "অডিও আপলোড" ব্যবহার করুন।',
+    micErr: m => 'মাইক্রোফোন ব্যবহার করা যায়নি: ' + m + '\nআপনি "অডিও আপলোড" ব্যবহার করতে পারেন।',
+    resetAsk: 'সব শব্দ, ছবি ও কণ্ঠ মূল মেনুতে ফিরিয়ে নেবেন? আপনার কাস্টম সেটিং মুছে যাবে।'
+  }
+};
+let uiLang = 'en';
+try {
+  const l = localStorage.getItem('emgMenuLang');
+  if (l === 'bn' || l === 'en') uiLang = l; else if (/^bn/i.test(navigator.language || '')) uiLang = 'bn';
+} catch (e) {}
+const t = (k, ...a) => { const v = I18N[uiLang][k]; return typeof v === 'function' ? v(...a) : v; };
+
+const edEl = document.getElementById('editor'), edBody = document.getElementById('edBody'), edStatus = document.getElementById('edStatus');
+const edLangBtn = document.getElementById('edLang'), edResetBtn = document.getElementById('edReset'), edDoneBtn = document.getElementById('edDone');
+let recState = null, saveTimer = null, dbPromise = null, edStatusKey = '';
+function setStatus(key) { edStatusKey = key; edStatus.textContent = key ? t(key) : ''; }
+function applyLang() {
+  edEl.lang = uiLang;
+  document.getElementById('edTitle').textContent = t('title');
+  edResetBtn.textContent = t('reset'); edDoneBtn.textContent = t('done');
+  edLangBtn.textContent = t('langBtn'); edLangBtn.title = t('langTip');
+  setStatus(edStatusKey);
+  if (editing) renderEditor();
+}
+edLangBtn.onclick = () => {
+  stopRecording();
+  uiLang = uiLang === 'en' ? 'bn' : 'en';
+  try { localStorage.setItem('emgMenuLang', uiLang); } catch (e) {}
+  applyLang();
+};
+
+function idb() {
+  if (!dbPromise) dbPromise = new Promise((res, rej) => {
+    const r = indexedDB.open('emgMenuDB', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  return dbPromise;
+}
+async function idbGet(k) { const db = await idb(); return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }
+async function idbSet(k, v) { const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); }); }
+const plain = it => ({ label: it.label, bn: it.bn, icon: it.icon, img: it.img, audio: it.audio });
+function plainMenu() { return { v: 1, categories: menu.categories.map(c => Object.assign(plain(c), { children: c.children.map(plain) })), back: plain(menu.back) }; }
+async function loadMenu() { try { return normMenu(await idbGet('menu')); } catch (e) { log('could not load saved menu: ' + e.message); return null; } }
+async function saveMenuNow() {
+  clearTimeout(saveTimer);
+  try { await idbSet('menu', plainMenu()); setStatus('saved'); }
+  catch (e) { setStatus('saveFail'); log('save failed: ' + e.message); }
+}
+function changed() { setStatus('saving'); clearTimeout(saveTimer); saveTimer = setTimeout(saveMenuNow, 300); }
+
+function mk(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function btn(text, fn, cls) { const b = mk('button', 'small' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.onclick = fn; return b; }
+function textInput(val, ph, fn) { const i = mk('input'); i.type = 'text'; i.value = val; i.placeholder = ph; i.addEventListener('input', () => fn(i.value)); return i; }
+function setThumb(th, item) {
+  th.textContent = '';
+  const url = blobUrl(item, 'img');
+  if (url) { const im = mk('img'); im.src = url; im.alt = ''; th.append(im); } else th.textContent = item.icon || '＋';
+}
+
+// shrink a picked photo so a whole menu of them stays small
+function fileToImageBlob(file, max) {
+  max = max || 640;
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const nw = img.naturalWidth || max, nh = img.naturalHeight || max, k = Math.min(1, max / Math.max(nw, nh));
+      const w = Math.max(1, Math.round(nw * k)), h = Math.max(1, Math.round(nh * k));
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d'), alpha = /png|gif|webp|svg/.test(file.type);
+      if (!alpha) { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); }
+      g.drawImage(img, 0, 0, w, h);
+      c.toBlob(b => { URL.revokeObjectURL(url); b ? res(b) : rej(new Error('encode')); }, alpha ? 'image/png' : 'image/jpeg', 0.88);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('not a picture')); };
+    img.src = url;
+  });
+}
+
+// ---- recording your own voice ----
+function stopRecording() { if (recState && recState.mr.state !== 'inactive') recState.mr.stop(); }
+async function toggleRecord(item, b) {
+  if (recState) { stopRecording(); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') { alert(t('noRec')); return; }
+  try {
+    stopSpeaking();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mr = new MediaRecorder(stream), chunks = [];
+    mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    mr.onstop = () => {
+      stream.getTracks().forEach(tr => tr.stop());
+      if (recState) clearTimeout(recState.timer);
+      recState = null;
+      const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
+      if (blob.size > 0) { item.audio = blob; changed(); }
+      if (editing) renderEditor();
+    };
+    mr.start();
+    recState = { mr, timer: setTimeout(stopRecording, 15000) };          // max 15 s
+    b.textContent = t('stopRec'); b.classList.add('on');
+  } catch (e) { alert(t('micErr', e.message)); }
+}
+
+function itemRow(item, arr, idx, canDelete) {
+  const row = mk('div', 'item');
+  const thumb = mk('div', 'thumb'); setThumb(thumb, item); row.append(thumb);
+  const f = mk('div', 'fields'); row.append(f);
+
+  const r1 = mk('div', 'row');
+  r1.append(textInput(item.label, t('phEn'), v => { item.label = v; changed(); }));
+  const bn = textInput(item.bn, t('phBn'), v => { item.bn = v; changed(); }); bn.lang = 'bn';
+  r1.append(bn); f.append(r1);
+
+  const r2 = mk('div', 'row');
+  const em = textInput(item.icon, '😀', v => { item.icon = v; setThumb(thumb, item); changed(); });
+  em.className = 'emoji'; em.title = t('emojiTip'); r2.append(em);
+  const pic = mk('input'); pic.type = 'file'; pic.accept = 'image/*'; pic.hidden = true;
+  pic.onchange = async () => {
+    const file = pic.files[0]; if (!file) return;
+    try { item.img = await fileToImageBlob(file); changed(); renderEditor(); } catch (e) { alert(t('picErr')); }
+  };
+  r2.append(btn(t('choosePic'), () => pic.click()), pic);
+  if (item.img) r2.append(btn(t('removePic'), () => { item.img = null; changed(); renderEditor(); }));
+  f.append(r2);
+
+  const r3 = mk('div', 'row');
+  r3.append(btn(t('rec'), function () { toggleRecord(item, this); }, 'rec'));
+  const au = mk('input'); au.type = 'file'; au.accept = 'audio/*'; au.hidden = true;
+  au.onchange = () => {
+    const file = au.files[0]; if (!file) return;
+    if (file.size > 8 * 1024 * 1024) { alert(t('bigAudio')); return; }
+    item.audio = new Blob([file], { type: file.type || 'audio/mpeg' }); changed(); renderEditor();
+  };
+  r3.append(btn(t('upload'), () => au.click()), au);
+  r3.append(btn(t('test'), () => speakItem(item, 1)));
+  if (item.audio) r3.append(btn(t('removeVoice'), () => { item.audio = null; changed(); renderEditor(); }));
+  r3.append(mk('span', 'vstat', item.audio ? t('ownVoice') : t('defVoice')));
+  f.append(r3);
+
+  if (arr) {
+    const r4 = mk('div', 'row');
+    const mv = d => { const j = idx + d; if (j < 0 || j >= arr.length) return; [arr[idx], arr[j]] = [arr[j], arr[idx]]; changed(); renderEditor(); };
+    r4.append(btn(t('up'), () => mv(-1)), btn(t('down'), () => mv(1)));
+    if (canDelete) r4.append(btn(t('del'), () => { if (confirm(t('delAsk', item.label || t('thisOpt')))) { arr.splice(idx, 1); changed(); renderEditor(); } }, 'danger'));
+    f.append(r4);
+  }
+  return row;
+}
+function newItem(withKids) { return normItem({ label: 'new option', bn: 'নতুন', icon: '⭐' }, withKids); }
+
+function renderEditor() {
+  const sy = edEl.scrollTop;
+  edBody.textContent = '';
+  edBody.append(mk('div', 'ed-note', t('note', pre.n, rep.n)));
+  menu.categories.forEach((cat, ci) => {
+    const g = mk('div', 'group');
+    g.append(mk('h3', null, t('mainOpt', ci + 1)));
+    g.append(itemRow(cat, menu.categories, ci, menu.categories.length > 1));
+    const sub = mk('div', 'sub');
+    sub.append(mk('div', 'vstat', t('inside', cat.label || '…')));
+    cat.children.forEach((ch, i) => sub.append(itemRow(ch, cat.children, i, true)));
+    sub.append(btn(t('addSub'), () => { cat.children.push(newItem(false)); changed(); renderEditor(); }));
+    g.append(sub);
+    edBody.append(g);
+  });
+  edBody.append(btn(t('addMain'), () => { menu.categories.push(newItem(true)); changed(); renderEditor(); }));
+  const bg = mk('div', 'group');
+  bg.append(mk('h3', null, t('backGroup')));
+  bg.append(itemRow(menu.back, null, 0, false));
+  edBody.append(bg);
+  edEl.scrollTop = sy;
+}
+
+function openEditor() {
+  clearTimeout(pendTimer); pending = false;
+  stopSpeaking(); editing = true;
+  document.body.classList.add('editing');
+  setStatus('');
+  applyLang();
+}
+function closeEditor() {
+  stopRecording(); stopSpeaking(); saveMenuNow();
+  editing = false; document.body.classList.remove('editing');
+  selectedMode = false; depth = 0; currentItem = 0; currentCategory = 0; lastKey = '';      // the menu may have changed: start from the top
+  document.getElementById('selected-screen').style.display = 'none';
+  document.getElementById('menu-container').style.display = 'flex';
+  renderMenu(); startScroll();
+}
+document.getElementById('btnCustomize').onclick = openEditor;
+edDoneBtn.onclick = closeEditor;
+edResetBtn.onclick = () => {
+  if (!confirm(t('resetAsk'))) return;
+  stopRecording(); menu = defaultMenu(); changed(); renderEditor();
+};
+applyLang();
+
+// =====================================================================
+//  INSTALLABLE APP (works when the page is served over https or localhost)
+// =====================================================================
+const btnInstall = document.getElementById('btnInstall');
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; btnInstall.hidden = false; });
+btnInstall.onclick = async () => {
+  if (!installEvt) return;
+  installEvt.prompt();
+  try { await installEvt.userChoice; } catch (e) {}
+  installEvt = null; btnInstall.hidden = true;
+};
+window.addEventListener('appinstalled', () => { btnInstall.hidden = true; log('app installed'); });
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  navigator.serviceWorker.register('sw.js').catch(e => log('offline mode unavailable: ' + e.message));
+}
+
+// ---- init ----
+renderMenu();
+if (loadSettings()) log('settings restored from this browser'); else setThreshold(15);
+startScroll();
+loadMenu().then(m => { if (m && !editing && !selectedMode && depth === 0) { menu = m; currentItem = 0; lastKey = ''; renderMenu(); startScroll(); log('custom menu restored from this browser'); } });
+</script>
+</body>
+</html>
